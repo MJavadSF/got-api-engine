@@ -1,5 +1,6 @@
 // ── Reproduce a request as a cURL command (credentials redacted) ──
 
+import { isUtf8 } from "node:buffer";
 import type { EncodedBody } from "../types/middleware";
 
 const quote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -25,8 +26,9 @@ export function toCurl(input: CurlInput): string {
   }
   const body = input.body;
   if (body?.kind === "bytes") {
-    const text = typeof body.data === "string" ? body.data : body.data.toString("utf8");
-    parts.push("--data-raw", quote(text));
+    if (typeof body.data === "string") parts.push("--data-raw", quote(body.data));
+    else if (isUtf8(body.data) && !body.data.includes(0)) parts.push("--data-raw", quote(body.data.toString("utf8")));
+    else parts.push("# binary body omitted");
   } else if (body?.kind === "form") {
     parts.push("# multipart body omitted");
   } else if (body?.kind === "stream") {

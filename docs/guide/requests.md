@@ -52,6 +52,8 @@ const names = mapResult(r, (users) => users.map((u) => u.name));
 | `transformKeys` | `snake` ⇄ `camel` |
 | `idempotencyKey`, `maxResponseBytes`, `hedge` | safety and tail latency |
 | `onUploadProgress`, `onDownloadProgress` | progress callbacks |
+| `redirect`, `cookieJar` | see [Proxies, redirects and cookies](./network) |
+| `streamIdleTimeoutMs` | see [Streaming and downloads](./streaming) |
 | `throwOnError`, `metricsLabel` | ergonomics, metrics |
 
 ## Safe paths
@@ -84,7 +86,5 @@ await Promise.all([users.load("1"), users.load("2")]); // one upstream call
 
 ## Streaming
 
-```ts
-const r = await api.get<ReadableStream<Uint8Array>>("/events", { responseType: "stream" });
-if (r.ok) for await (const chunk of r.data) …
-```
+`api.sse()`, `api.ndjson()`, `api.download()` and raw streams: see
+[Streaming and downloads](./streaming).

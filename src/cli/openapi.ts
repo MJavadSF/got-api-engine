@@ -30,6 +30,8 @@ const pascal = (s: string): string =>
     .replace(/^[a-z]/, (c) => c.toUpperCase())
     .replace(/^(\d)/, "_$1");
 const camel = (s: string): string => pascal(s).replace(/^[A-Z]/, (c) => c.toLowerCase());
+/** `:param` names are identifiers: `{user-id}` → `:user_id` (values are positional, so renaming is safe). */
+const paramName = (name: string): string => name.replace(/\W/g, "_").replace(/^(\d)/, "_$1");
 const prop = (name: string): string => (IDENT.test(name) ? name : JSON.stringify(name));
 
 export class SchemaPrinter {
@@ -89,6 +91,23 @@ export class SchemaPrinter {
     }
   }
 
+  /** Follow a local `$ref` (parameters, request bodies, responses). */
+  resolve(node: OpenApiDocument | undefined): OpenApiDocument | undefined {
+    let cur = node;
+    for (let i = 0; i < 10 && typeof cur?.["$ref"] === "string"; i++) {
+      const ref = cur["$ref"] as string;
+      if (!ref.startsWith("#/")) throw new Error(`External $ref is not supported: ${ref}`);
+      let target: unknown = this.root;
+      for (const key of ref.slice(2).split("/")) {
+        const name = decodeURIComponent(key).replace(/~1/g, "/").replace(/~0/g, "~");
+        target = (target as OpenApiDocument | undefined)?.[name];
+      }
+      if (!target || typeof target !== "object") throw new Error(`Unresolved $ref: ${ref}`);
+      cur = target as OpenApiDocument;
+    }
+    return cur;
+  }
+
   get document(): OpenApiDocument {
     return this.root;
   }
@@ -130,23 +149,28 @@ export function generateFromOpenApi(doc: OpenApiDocument, options: GenerateOptio
     for (const method of METHODS) {
       const op = item[method] as Operation | undefined;
       if (!op) continue;
-      const path = rawPath.replace(/\{([^}]+)\}/g, ":$1");
+      const path = rawPath.replace(/\{([^}]+)\}/g, (_m, n: string) => `:${paramName(n)}`);
       let name = camel(op.operationId ?? `${method} ${rawPath.replace(/[{}]/g, "")}`);
       while (used.has(name)) name += "_";
       used.add(name);
 
-      const params = [...shared, ...(op.parameters ?? [])];
-      const query = params.filter((p) => p["in"] === "query");
+      // Operation parameters override path-level ones with the same name and location.
+      const params = new Map<string, OpenApiDocument>();
+      for (const raw of [...shared, ...(op.parameters ?? [])]) {
+        const p = printer.resolve(raw) ?? {};
+        params.set(`${String(p["in"])}:${String(p["name"])}`, p);
+      }
+      const query = [...params.values()].filter((p) => p["in"] === "query");
       const queryType = query.length
         ? `{ ${query.map((p) => `${prop(String(p["name"]))}${p["required"] ? "" : "?"}: ${printer.print(p["schema"])}`).join("; ")} }`
         : "Record<string, never>";
 
-      const bodySchema = jsonContent(op.requestBody);
+      const bodySchema = jsonContent(printer.resolve(op.requestBody));
       const bodyType = bodySchema ? printer.print(bodySchema, 1) : "never";
 
       const responses = op.responses ?? {};
-      const okKey = Object.keys(responses).find((k) => /^2\d\d$/.test(k));
-      const okResponse = okKey ? responses[okKey] : undefined;
+      const okKey = Object.keys(responses).find((k) => /^2\d\d$/.test(k)) ?? Object.keys(responses).find((k) => /^2xx$/i.test(k));
+      const okResponse = okKey ? printer.resolve(responses[okKey]) : undefined;
       const resSchema = jsonContent(okResponse);
       const resType = okKey === "204" ? "void" : resSchema ? printer.print(resSchema, 1) : "unknown";
 

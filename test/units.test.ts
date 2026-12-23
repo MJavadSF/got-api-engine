@@ -176,19 +176,27 @@ describe("resilience units", () => {
 
   it("hedging falls back to the primary when no capacity / when the primary fails fast", async () => {
     const req = { url: "u", signal: new AbortController().signal } as AttemptRequest;
-    const ok = (status: number): AttemptResponse => ({ status, headers: {}, body: Buffer.alloc(0), timings: undefined });
+    const ok = (status: number): AttemptResponse => ({
+      status,
+      headers: {},
+      body: Buffer.alloc(0),
+      timings: undefined,
+      redirects: [],
+      setCookies: undefined,
+    });
     const slowSend = async (r: AttemptRequest) => {
       await sleep(r.url === "u" ? 50 : 5);
       return ok(200);
     };
-    expect((await sendHedged(slowSend, req, { delayMs: () => 5, prepare: () => null })).hedged).toBe(false);
-    expect((await sendHedged(slowSend, req, { delayMs: () => undefined, prepare: () => null })).hedged).toBe(false);
+    expect((await sendHedged(slowSend, req, { max: 1, delayMs: () => 5, prepare: () => null })).hedged).toBe(false);
+    expect((await sendHedged(slowSend, req, { max: 1, delayMs: () => undefined, prepare: () => null })).hedged).toBe(false);
     await expect(
-      sendHedged(() => Promise.reject(new Error("fast fail")), req, { delayMs: () => 50, prepare: () => null }),
+      sendHedged(() => Promise.reject(new Error("fast fail")), req, { max: 1, delayMs: () => 50, prepare: () => null }),
     ).rejects.toThrow("fast fail");
     const bothFail = (r: AttemptRequest) => sleep(r.url === "u" ? 30 : 5).then(() => Promise.reject(new Error(r.url)));
     await expect(
       sendHedged(bothFail, req, {
+        max: 1,
         delayMs: () => 5,
         prepare: () => ({ request: { ...req, url: "h" }, release: () => undefined }),
       }),

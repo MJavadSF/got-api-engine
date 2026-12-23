@@ -24,7 +24,7 @@ import { RateLimitError } from "../resilience/rate-limiter";
 import type { RetryBudget } from "../resilience/retry-budget";
 import type { HeaderMap, Timings } from "../types/http";
 import type { HedgeConfig, RateLimiterLike } from "../types/resilience";
-import type { ApiResult, ErrorResult } from "../types/result";
+import type { ApiResult, ErrorResult, ResultMeta } from "../types/result";
 import type { RequestContext } from "./context";
 import { type HedgeLauncher, sendHedged } from "./hedge";
 import { type AttemptRequest, type AttemptResponse, readStreamLimited, type Transport } from "./transport";
@@ -166,6 +166,11 @@ export class NetworkStage {
 
       // ── Response ─────────────────────────────────────────────
       const status = response.status;
+      const transfer: ResultMeta = {
+        ...(response.timings ? { timings: response.timings } : {}),
+        ...(response.redirects.length ? { redirects: response.redirects } : {}),
+      };
+      const setCookies = response.setCookies;
       const latency = response.timings?.total ?? Math.round(performance.now() - started);
       d.metrics?.recordAttempt(this.route(ctx, target), status, latency);
       this.adaptRateLimit(status, response.headers);
@@ -225,7 +230,9 @@ export class NetworkStage {
 
         if (ra !== null && ra > ctx.retry.maxRetryAfterMs) {
           ctx.log.warn(`Retry-After ${ra}ms exceeds maxRetryAfterMs; not retrying`, { status });
-          return result(this.httpFailure(status, bodyValue, response.headers, meta({ retryAfterMs: ra })));
+          return result(
+            this.httpFailure(status, bodyValue, response.headers, meta({ ...transfer, retryAfterMs: ra }), setCookies),
+          );
         }
         if (upstream) tried.add(upstream.base);
         const aborted = await this.waitRetry(ctx, attempt, ra ?? backoffDelay(attempt, ctx.retry), `status ${status}`);
@@ -245,7 +252,8 @@ export class NetworkStage {
             status,
             bodyValue,
             response.headers,
-            meta({ timings: response.timings, ...(ra !== null ? { retryAfterMs: ra } : {}) }),
+            meta({ ...transfer, ...(ra !== null ? { retryAfterMs: ra } : {}) }),
+            setCookies,
           ),
         );
       }
@@ -257,6 +265,7 @@ export class NetworkStage {
         return result(fail(`${d.messages("PARSE_ERROR")} ${decoded.error}`, 502, { code: "PARSE_ERROR", meta: meta() }));
       }
       this.settle(gate, "success");
+      if (response.closed) ctx.openStream = response.closed;
       if (upstream) d.pool.markHealthy(upstream.base);
       // Formatting (URL redaction) is skipped entirely when debug logging is off.
       if (ctx.log.isLevelEnabled?.("debug") !== false)
@@ -266,7 +275,8 @@ export class NetworkStage {
         data: decoded.value,
         status,
         headers: response.headers,
-        meta: meta({ timings: response.timings, ...(hedged ? { hedged: true } : {}) }),
+        ...(setCookies ? { setCookies } : {}),
+        meta: meta({ ...transfer, ...(hedged ? { hedged: true } : {}) }),
       });
     }
   }
@@ -336,6 +346,9 @@ export class NetworkStage {
       signal: ctx.signal,
       maxResponseBytes: ctx.maxResponseBytes,
       stream: ctx.responseType === "stream",
+      streamIdleTimeoutMs: ctx.streamIdleTimeoutMs,
+      maxRedirects: ctx.maxRedirects,
+      cookieJar: ctx.cookieJar,
       credentialHeaders: Object.keys(ctx.credHeaders),
       allowCredentials: this.d.allowCredentials,
       onUploadProgress: ctx.options.onUploadProgress,
@@ -377,7 +390,9 @@ export class NetworkStage {
   private hedgeLauncher(ctx: RequestContext, primary: AttemptRequest, base: string | undefined): HedgeLauncher {
     const { d } = this;
     const cfg = d.hedge as Required<HedgeConfig>;
+    const used = new Set(base ? [base] : []);
     return {
+      max: cfg.max,
       delayMs: () => {
         const ms = cfg.afterMs === "p95" ? d.metrics?.p95() : cfg.afterMs;
         return ms === undefined ? undefined : Math.max(cfg.minDelayMs, ms);
@@ -391,7 +406,8 @@ export class NetworkStage {
           return null;
         }
         d.metrics?.inc("hedgeCount");
-        const next = ctx.relative ? d.pool.pick(new Set(base ? [base] : [])) : null;
+        const next = ctx.relative ? d.pool.pick(used) : null;
+        if (next) used.add(next.base);
         const url = next ? d.pool.rebase(ctx.url, next) : primary.url;
         return { request: { ...primary, url }, release: () => release() };
       },
@@ -471,9 +487,16 @@ export class NetworkStage {
     }
   }
 
-  private httpFailure(status: number, body: unknown, headers: HeaderMap, meta: ErrorResult["meta"]): ErrorResult {
+  private httpFailure(
+    status: number,
+    body: unknown,
+    headers: HeaderMap,
+    meta: ErrorResult["meta"],
+    setCookies: string[] | undefined,
+  ): ErrorResult {
     const details = body !== undefined && body !== "" && !Buffer.isBuffer(body) ? body : undefined;
-    return fail(parseApiError(body), status, { code: "HTTP_ERROR", details, headers, meta });
+    const failure = fail(parseApiError(body), status, { code: "HTTP_ERROR", details, headers, meta });
+    return setCookies ? { ...failure, setCookies } : failure;
   }
 
   private route(ctx: RequestContext, url: URL): string {

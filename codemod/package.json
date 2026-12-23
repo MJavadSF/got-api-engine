@@ -18,7 +18,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "jscodeshift": "^17.4.0"
+    "jscodeshift": "^17.4.1"
   },
   "repository": {
     "type": "git",

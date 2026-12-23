@@ -42,6 +42,7 @@ export { ERROR_CODES, isErrorCode } from "./errors/codes";
 export { MESSAGES_EN, MESSAGES_FA } from "./errors/messages";
 export type { Batcher, BatcherOptions, BatchLoadFn } from "./features/batcher";
 export { createBatcher } from "./features/batcher";
+export type { DownloadOptions, DownloadResult } from "./features/download";
 export type {
   Endpoint,
   EndpointDefinition,
@@ -52,11 +53,13 @@ export type {
   Requester,
 } from "./features/endpoint";
 export { bindEndpoint, bindEndpoints, defineEndpoint } from "./features/endpoint";
+export type { NdjsonOptions, SseEvent, SseOptions, SseReconnectOptions } from "./features/events";
 export type { PaginateOptions } from "./features/paginate";
 export type { CurlInput } from "./http/curl";
 export { toCurl } from "./http/curl";
 export { parseApiError } from "./http/decode";
 export { generateRequestId, getUserIdFromBearerToken, safeStringify } from "./http/misc";
+export { parseNdjson, parseSse } from "./http/sse";
 export { appendParams, buildUrl, path } from "./http/url";
 export { createConsoleLogger, createLogger } from "./observability/logger";
 export type { MetricsCounter } from "./observability/metrics";

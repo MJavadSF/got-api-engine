@@ -1,13 +1,15 @@
 // ── Hedged requests: cut tail latency for safe requests ──────────
 //
-// If the primary attempt is slower than the hedge delay (p95 by default), a
-// second attempt is started — on another upstream when one exists. The first
-// response wins and the other attempt is aborted.
+// While no attempt has answered, another one is started after every hedge
+// delay (p95 by default), up to `max` — on another upstream when one exists.
+// The first response wins and the other attempts are aborted.
 
 import { Cancellation } from "../core/cancellation";
 import type { AttemptRequest, AttemptResponse } from "./transport";
 
 export interface HedgeLauncher {
+  /** Extra attempts allowed. */
+  max: number;
   /** Delay before hedging, or undefined to skip hedging now. */
   delayMs(): number | undefined;
   /** Prepare a hedge attempt (acquires capacity) or null when not allowed. */
@@ -19,6 +21,11 @@ export interface HedgedResponse {
   hedged: boolean;
 }
 
+interface Racer {
+  cancel: Cancellation;
+  outcome: Promise<HedgedResponse>;
+}
+
 export async function sendHedged(
   send: (req: AttemptRequest, isHedge: boolean) => Promise<AttemptResponse>,
   primary: AttemptRequest,
@@ -27,49 +34,40 @@ export async function sendHedged(
   const delay = launcher.delayMs();
   if (delay === undefined) return { response: await send(primary, false), hedged: false };
 
-  const primaryCtl = new Cancellation().follow(primary.signal, "caller");
-  const primaryP = send({ ...primary, signal: primaryCtl.signal }, false);
-  // Settled before the hedge started: detach from the request signal.
-  primaryP.then(
-    () => primaryCtl.release(),
-    () => primaryCtl.release(),
-  );
+  const racers: Racer[] = [];
+  const start = (request: AttemptRequest, hedged: boolean, release?: () => void): void => {
+    const cancel = new Cancellation().follow(request.signal, "caller");
+    const outcome = send({ ...request, signal: cancel.signal }, hedged).then((response) => ({ response, hedged }));
+    // Runs for winners and losers alike, and marks a loser's rejection as handled.
+    const settle = (): void => {
+      cancel.release();
+      release?.();
+    };
+    outcome.then(settle, settle);
+    racers.push({ cancel, outcome });
+  };
+  start(primary, false);
 
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<"hedge">((resolve) => {
-    timer = setTimeout(() => resolve("hedge"), delay);
-    timer.unref?.();
-  });
-
-  const first = await Promise.race([primaryP.then((r) => ({ r })), timeout]).catch((err: unknown) => {
-    clearTimeout(timer);
-    throw err;
-  });
-  if (first !== "hedge") {
-    clearTimeout(timer);
-    return { response: first.r, hedged: false };
-  }
-
-  const hedge = launcher.prepare();
-  if (!hedge) return { response: await primaryP, hedged: false };
-
-  const hedgeCtl = new Cancellation().follow(hedge.request.signal, "caller");
-  const hedgeP = send({ ...hedge.request, signal: hedgeCtl.signal }, true);
+  const first = (): Promise<HedgedResponse> => Promise.any(racers.map((r) => r.outcome));
   try {
-    const winner = await Promise.any([
-      primaryP.then((response) => ({ response, hedged: false })),
-      hedgeP.then((response) => ({ response, hedged: true })),
-    ]);
-    (winner.hedged ? primaryCtl : hedgeCtl).abort("local");
-    return winner;
+    for (let launched = 0; launched < launcher.max; launched++) {
+      let timer: NodeJS.Timeout | undefined;
+      const wait = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), delay);
+        timer.unref?.();
+      });
+      const winner = await Promise.race([first(), wait]).finally(() => clearTimeout(timer));
+      if (winner) return winner;
+      const hedge = launcher.prepare();
+      if (!hedge) break;
+      start(hedge.request, true, hedge.release);
+    }
+    return await first();
   } catch (err) {
     // Promise.any rejects with an AggregateError: surface the primary's error.
     throw (err as AggregateError).errors[0];
   } finally {
-    // Swallow the loser's rejection (it was aborted or failed later).
-    primaryP.catch(() => undefined);
-    hedgeP.catch(() => undefined);
-    hedge.release();
-    hedgeCtl.release();
+    // Settled attempts are already released; this aborts the ones still running.
+    for (const r of racers) r.cancel.abort("local");
   }
 }

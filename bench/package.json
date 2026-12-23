@@ -7,10 +7,10 @@
     "bench": "node run.mjs"
   },
   "dependencies": {
-    "axios": "latest",
-    "got": "^16.0.0",
-    "ky": "latest",
-    "ofetch": "latest",
-    "undici": "latest"
+    "axios": "^1.23.0",
+    "got": "^16.3.2",
+    "ky": "^2.3.0",
+    "ofetch": "^1.5.1",
+    "undici": "^8.14.1"
   }
 }

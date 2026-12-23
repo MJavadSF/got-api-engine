@@ -136,15 +136,21 @@ export function recorder(options: RecorderOptions): Middleware {
     const file = join(options.dir, `${ctx.method.toLowerCase()}-${id}.json`);
 
     if (mode !== "record" && existsSync(file)) {
-      const saved = JSON.parse(readFileSync(file, "utf8")) as { result: ApiResult<unknown> };
+      const saved = JSON.parse(readFileSync(file, "utf8")) as { result: ApiResult<unknown>; encoding?: "base64" };
+      if (saved.encoding === "base64" && saved.result.ok) {
+        saved.result.data = Buffer.from(saved.result.data as string, "base64");
+      }
       return { ...saved.result, meta: { ...saved.result.meta, cached: true } };
     }
     if (mode === "replay") {
       return { ok: false, error: `No fixture for ${ctx.method} ${ctx.url}`, status: 501, code: "MOCK_NOT_FOUND" };
     }
     const result = await next();
-    const storable = result.ok && Buffer.isBuffer(result.data) ? { ...result, data: result.data.toString("base64") } : result;
-    writeFileSync(file, JSON.stringify({ request: { method: ctx.method, url: ctx.url }, result: storable }, null, 2));
+    if (result.ok && result.data instanceof ReadableStream) return result; // streams cannot be recorded
+    const binary = result.ok && Buffer.isBuffer(result.data);
+    const storable = binary ? { ...result, data: (result.data as Buffer).toString("base64") } : result;
+    const request = { method: ctx.method, url: ctx.url };
+    writeFileSync(file, JSON.stringify({ request, ...(binary ? { encoding: "base64" } : {}), result: storable }, null, 2));
     return result;
   };
 }

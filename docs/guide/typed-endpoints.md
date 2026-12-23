@@ -45,4 +45,5 @@ await client.getUser({ path: { id: "1" } }); // fully typed
 
 The generator emits a type per `components.schemas` entry (objects, arrays,
 enums, `oneOf` / `anyOf` / `allOf`, nullable) and one definition per
-operation (`operationId` → name). Input must be JSON (convert YAML first).
+operation (`operationId` → name). Local `$ref`s are followed, and path names that
+are not identifiers are renamed (`{user-id}` → `path: { user_id }`). Input must be JSON (convert YAML first).

@@ -24,6 +24,8 @@ export const DEFAULTS = {
   timeoutMs: 10_000,
   totalTimeoutMs: 30_000,
   retryLimit: 2,
+  streamIdleTimeoutMs: 60_000,
+  maxRedirects: 5,
   maxResponseBytes: 50 * MiB,
   cacheTtlMs: 30_000,
   cacheMaxEntries: 500,

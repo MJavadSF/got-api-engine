@@ -2,7 +2,7 @@
 
 import type { Cancellation } from "../core/cancellation";
 import type { ResolvedRetry } from "../resilience/backoff";
-import type { HeaderMap, HttpMethod, ResponseType } from "../types/http";
+import type { CookieJarLike, HeaderMap, HttpMethod, ResponseType } from "../types/http";
 import type { AttemptHook, EncodedBody } from "../types/middleware";
 import type { LoggerInterface } from "../types/observability";
 import type { RequestOptions } from "../types/request";
@@ -32,6 +32,11 @@ export interface RequestContext {
   readonly retry: ResolvedRetry;
   readonly timeoutMs: number;
   readonly maxResponseBytes: number;
+  readonly streamIdleTimeoutMs: number;
+  readonly maxRedirects: number;
+  readonly cookieJar: CookieJarLike | undefined;
+  /** Settles when the body of a streamed success response is finished (set by the network stage). */
+  openStream?: Promise<void>;
   /** Aborted by the caller's signal, the overall deadline or engine shutdown (records which). */
   readonly cancel: Cancellation;
   /** `cancel.signal`. */
