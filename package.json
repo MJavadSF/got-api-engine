@@ -174,7 +174,7 @@
   },
   "sideEffects": false,
   "bin": {
-    "got-api-engine-codegen": "./dist/cli.mjs"
+    "got-api-engine-codegen": "dist/cli.mjs"
   },
   "publishConfig": {
     "access": "public"
