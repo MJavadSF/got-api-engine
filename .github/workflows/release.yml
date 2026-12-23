@@ -55,8 +55,7 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm ci
-      # Before `npm publish`, not in prepublishOnly: npm validates package.json first
-      # and drops `bin` entries whose file does not exist yet.
+      # Before `npm publish`: npm looks for the `bin` file before prepublishOnly runs.
       - run: npm run build
       - name: Publish (prereleases go to the "next" tag)
         env:
