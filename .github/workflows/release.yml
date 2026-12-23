@@ -55,8 +55,13 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - run: npm ci
+      # Before `npm publish`, not in prepublishOnly: npm validates package.json first
+      # and drops `bin` entries whose file does not exist yet.
+      - run: npm run build
       - name: Publish (prereleases go to the "next" tag)
         env:
+          # Failed OIDC exchanges are only explained at this level (otherwise a bare 404).
+          NPM_CONFIG_LOGLEVEL: verbose
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           case "$VERSION" in
