@@ -30,13 +30,40 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:coverage
-      - run: npm run build
-      - run: npm run lint:package
+      # The build tool needs Node >= 22.18; `minimum-node` checks the built package on 22.12.
+      - if: matrix.node != '22.12'
+        run: npm run build && npm run lint:package
+      - if: matrix.node == '22'
+        run: npm pack --pack-destination /tmp
+      - if: matrix.node == '22'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: /tmp/got-api-engine-*.tgz
       - if: matrix.node == '22'
         uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: coverage/lcov.info
+
+  minimum-node:
+    name: Package on Node 22.12
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.12"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: /tmp/package
+      - run: |
+          mkdir /tmp/app && cd /tmp/app && npm init -y > /dev/null
+          npm install /tmp/package/*.tgz
+          node "$GITHUB_WORKSPACE/test/package-smoke.mjs"
 
   nextjs:
     name: Next.js ${{ matrix.next }} (${{ matrix.mode }})
