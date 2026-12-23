@@ -16,6 +16,10 @@ export class ResponseTooLargeError extends Error {
   }
 }
 
+export function timeoutError(message: string): Error {
+  return Object.assign(new Error(message), { name: "TimeoutError", code: "ETIMEDOUT" });
+}
+
 /** A middleware attempt hook (e.g. a signer) threw: our fault, not upstream's. */
 export class AttemptHookError extends Error {
   readonly code = "ATTEMPT_HOOK_FAILED";
@@ -59,7 +63,15 @@ const CLIENT_ERROR_CODES = new Set([
 const TIMEOUT_CODES = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"]);
 
 /** Failures that happen before any request byte is written. */
-const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "EADDRNOTAVAIL"]);
+const NOT_SENT_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EADDRNOTAVAIL",
+  "ERR_PROXY_CONNECT",
+]);
 /** got timeout phases that end before the request is sent. */
 const PRE_SEND_TIMEOUT_EVENTS = new Set(["lookup", "connect", "secureConnect"]);
 
@@ -130,6 +142,18 @@ export function classifyTransportError(error: unknown): ErrorClassification {
       circuit: "neutral",
       overload: false,
       message: tooLarge.message,
+    };
+  }
+
+  if (errors.some((e) => codeOf(e) === "ERR_TOO_MANY_REDIRECTS")) {
+    return {
+      code: "TOO_MANY_REDIRECTS",
+      status: 502,
+      retryable: false,
+      notSent: false,
+      circuit: "neutral",
+      overload: false,
+      message,
     };
   }
 

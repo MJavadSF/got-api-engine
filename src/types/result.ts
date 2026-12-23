@@ -1,5 +1,5 @@
 import type { ErrorCode } from "../errors/codes";
-import type { Timings } from "./http";
+import type { RedirectHop, Timings } from "./http";
 
 export type { ErrorCode };
 
@@ -25,6 +25,8 @@ export interface ResultMeta {
   /** Upstream origin that answered (useful with failover). */
   upstream?: string;
   timings?: Timings;
+  /** Redirects followed by the final attempt, in order. */
+  redirects?: RedirectHop[];
 }
 
 export interface SuccessResult<T = unknown> {
@@ -32,6 +34,8 @@ export interface SuccessResult<T = unknown> {
   data: T;
   status: number;
   headers?: Record<string, string>;
+  /** Raw `Set-Cookie` values, one per cookie (`headers["set-cookie"]` joins them). Absent on cache hits. */
+  setCookies?: string[];
   meta?: ResultMeta;
 }
 
@@ -42,6 +46,8 @@ export interface ErrorResult {
   code?: ResultCode;
   details?: unknown;
   headers?: Record<string, string>;
+  /** Raw `Set-Cookie` values, one per cookie. */
+  setCookies?: string[];
   meta?: ResultMeta;
 }
 

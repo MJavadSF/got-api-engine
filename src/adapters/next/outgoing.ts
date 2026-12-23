@@ -24,6 +24,7 @@ const INTERNAL_CODES = new Set([
   "PARSE_ERROR",
   "RESPONSE_VALIDATION",
   "RESPONSE_TOO_LARGE",
+  "TOO_MANY_REDIRECTS",
   "SSRF_BLOCKED",
   "CREDENTIALS_BLOCKED",
   "AUTH_PROVIDER_ERROR",
@@ -87,6 +88,11 @@ export function successResponse(
   out.set("X-Request-Id", requestId);
   const allow = options.forwardResponseHeaders === false ? [] : (options.forwardResponseHeaders ?? DEFAULT_FORWARD_HEADERS);
   for (const name of allow) {
+    if (name.toLowerCase() === "set-cookie" && result.setCookies) {
+      // One header per cookie: joined values cannot be split again (`Expires` holds commas).
+      for (const cookie of result.setCookies) out.append("Set-Cookie", cookie);
+      continue;
+    }
     const v = getHeader(upstream, name);
     if (v !== undefined) out.set(name, v);
   }

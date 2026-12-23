@@ -34,6 +34,8 @@ else console.error(r.code, r.error); // پیام خطاهای engine به فار
 | **تایپ** | endpointهای تایپ‌شده با پارامترهای استنتاج‌شده، Standard Schema (Zod، Valibot، ArkType)، تولید کد از OpenAPI |
 | **تاب‌آوری** | retry با backoff و `Retry-After`، retry budget، circuit breaker برای هر host، rate limit تطبیقی، bulkhead، hedging، failover، fallback |
 | **کش** | stale-while-revalidate، stale-if-error، ETag، `Cache-Control` و `Vary`، tag، باطل‌سازی بعد از تغییر، Redis |
+| **استریم و دانلود** | `sse()` با اتصال دوباره، `ndjson()`، ‏`download()` با قابلیت ادامه |
+| **شبکه** | پراکسی HTTP(S)، ‏cookie jar، تنظیم و تاریخچه‌ی redirect |
 | **امنیت** | SSRF (حتی DNS rebinding)، محدود کردن و حذف اطلاعات احراز هویت در redirect، جلوگیری از path traversal، سقف حجم، کلید کش HMAC‌شده، redact لاگ |
 | **Next.js** | پروکسی Route Handler، BFF با allowlist، احراز هویت با cookie و CSRF، استریم SSE، Server Action آماده‌ی `useActionState` |
 | **مشاهده‌پذیری** | metric (خروجی Prometheus)، تأخیر هر route، `health()`، زمان‌بندی مراحل، `toCurl()`، OpenTelemetry |

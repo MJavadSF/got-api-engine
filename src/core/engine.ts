@@ -9,7 +9,9 @@
 import { ApiError } from "../errors/api-error";
 import { toSafeError } from "../errors/classify";
 import { type Batcher, type BatcherOptions, type BatchLoadFn, createBatcher } from "../features/batcher";
+import { type DownloadOptions, type DownloadResult, download } from "../features/download";
 import { bindEndpoint, bindEndpoints, type Endpoint, type EndpointDefinition } from "../features/endpoint";
+import { type NdjsonOptions, ndjson, type SseEvent, type SseOptions, sse } from "../features/events";
 import { type PaginateOptions, paginate } from "../features/paginate";
 import { toCurl } from "../http/curl";
 import { generateRequestId, sanitizeRequestId, startTimer } from "../http/misc";
@@ -121,9 +123,10 @@ export class GotApiEngine {
         try {
           result = await this.execute(prepared.ctx);
         } finally {
-          prepared.ctx.cancel.release();
-          rt.cancellations.unregister(prepared.ctx.cancel);
+          this.settleCancellation(prepared.ctx);
         }
+        // Middleware replaced a streamed result: nobody will read that stream.
+        if (prepared.ctx.openStream && !(result.ok && result.data instanceof ReadableStream)) prepared.ctx.cancel.abort("local");
       } else result = prepared.result;
     }
 
@@ -132,6 +135,24 @@ export class GotApiEngine {
     result = withMeta(result, { requestId, durationMs: elapsed() });
     rt.metrics?.recordResult(result.ok, result.ok ? undefined : result.code);
     return result;
+  }
+
+  /**
+   * Detach the request from its signals. An open response stream stays
+   * attached to the caller's signal and `dispose()` until it is finished;
+   * the overall deadline only covers the time until its headers arrived.
+   */
+  private settleCancellation(ctx: RequestContext): void {
+    const release = (): void => {
+      ctx.cancel.release();
+      this.rt.cancellations.unregister(ctx.cancel);
+    };
+    if (!ctx.openStream) {
+      release();
+      return;
+    }
+    ctx.cancel.clearDeadline();
+    void ctx.openStream.then(release);
   }
 
   private async execute(ctx: RequestContext): Promise<ApiResult<unknown>> {
@@ -272,6 +293,26 @@ export class GotApiEngine {
     return paginate<T>((o) => this.request(o), this.rt.pool.primary.base, endpoint, options);
   }
 
+  // ── Streams ───────────────────────────────────────────────────
+  /**
+   * Server-sent events as an async iterator, with automatic reconnection and
+   * `Last-Event-ID`. Leaving the loop closes the connection; failures throw
+   * `ApiError`.
+   */
+  sse(endpoint: string, options?: SseOptions): AsyncGenerator<SseEvent, void, undefined> {
+    return sse((o) => this.request(o), endpoint, options);
+  }
+
+  /** Items of an NDJSON (JSON Lines) response as an async iterator. Failures throw `ApiError`. */
+  ndjson<T = unknown>(endpoint: string, options?: NdjsonOptions<T>): AsyncGenerator<T, void, undefined> {
+    return ndjson<T>((o) => this.request(o), endpoint, options);
+  }
+
+  /** Stream a response to a file, resuming interrupted transfers with `Range` requests. */
+  download(endpoint: string, file: string, options?: DownloadOptions): Promise<ApiResult<DownloadResult>> {
+    return download((o) => this.request(o), endpoint, file, options);
+  }
+
   batcher<K, V>(load: BatchLoadFn<K, V>, options?: BatcherOptions<K>): Batcher<K, V> {
     return createBatcher(load, options);
   }
@@ -317,6 +358,7 @@ export class GotApiEngine {
       elapsed: () => 0,
     });
     if (!prepared.ok) return;
+    this.settleCancellation(prepared.ctx);
     await cache.delete(cache.keyFor(prepared.ctx));
   }
 
@@ -391,7 +433,9 @@ export class GotApiEngine {
   /** The request as a cURL command (credentials redacted unless `redact: false`). */
   async toCurl(options: RequestOptions<unknown, unknown>, redact = true): Promise<string> {
     const method = options.method ?? "GET";
-    const prepared = await prepareRequest(this.rt, { options, method, requestId: "curl", log: this.rt.log, elapsed: () => 0 });
+    // The command shows the readable body: curl users add compression themselves.
+    const rt: Runtime = { ...this.rt, config: { ...this.rt.config, compressRequest: false } };
+    const prepared = await prepareRequest(rt, { options, method, requestId: "curl", log: rt.log, elapsed: () => 0 });
     const isSensitive = buildKeyMatcher(this.rt.config.redactKeys);
     if (!prepared.ok) {
       let url = buildUrl(options.endpoint, this.rt.pool.primary.base);
@@ -399,6 +443,7 @@ export class GotApiEngine {
       return toCurl({ method, url, headers: options.headers ?? {}, redact, isSensitiveHeader: isSensitive });
     }
     const { ctx } = prepared;
+    this.settleCancellation(ctx);
     return toCurl({ method, url: ctx.url, headers: ctx.headers, body: ctx.body, redact, isSensitiveHeader: isSensitive });
   }
 

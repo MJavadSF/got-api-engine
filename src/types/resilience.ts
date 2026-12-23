@@ -116,6 +116,6 @@ export interface HedgeConfig {
   afterMs?: number | "p95";
   /** Lower bound for the computed delay (ms). @default 50 */
   minDelayMs?: number;
-  /** Extra parallel attempts. @default 1 */
+  /** Extra attempts, started one hedge delay apart while none has answered. @default 1 */
   max?: number;
 }

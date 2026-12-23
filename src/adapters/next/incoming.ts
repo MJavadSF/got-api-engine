@@ -6,8 +6,7 @@ import type { Schema } from "../../types/schema";
 import type { CookieAuthOptions, CsrfOptions } from "./types";
 
 export type IncomingBody =
-  | { ok: true; body: unknown; contentType?: string | undefined }
-  | { ok: false; status: number; error: string; details?: unknown };
+  { ok: true; body: unknown; contentType?: string | undefined } | { ok: false; status: number; error: string; details?: unknown };
 
 export const DEFAULT_MAX_BODY = 10 * MiB;
 

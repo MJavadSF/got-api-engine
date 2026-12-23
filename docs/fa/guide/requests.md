@@ -73,6 +73,5 @@ await Promise.all([users.load("1"), users.load("2")]); // فقط یک درخوا
 
 ## استریم
 
-```ts
-const r = await api.get<ReadableStream<Uint8Array>>("/events", { responseType: "stream" });
-```
+`api.sse()`، `api.ndjson()`، `api.download()` و استریم خام در
+[استریم و دانلود](./streaming) توضیح داده شده‌اند.

@@ -13,6 +13,7 @@ export class Cancellation {
   private readonly controller = new AbortController();
   private cleanups: Array<() => void> = [];
   private _cause: AbortCause | undefined;
+  private timer: NodeJS.Timeout | undefined;
 
   get signal(): AbortSignal {
     return this.controller.signal;
@@ -50,10 +51,16 @@ export class Cancellation {
   /** Abort after `ms` (no-op for 0 / negative). */
   deadline(ms: number | undefined): this {
     if (!ms || ms <= 0 || this._cause !== undefined) return this;
-    const timer = setTimeout(() => this.abort("deadline"), ms);
-    timer.unref?.();
-    this.cleanups.push(() => clearTimeout(timer));
+    this.timer = setTimeout(() => this.abort("deadline"), ms);
+    this.timer.unref?.();
+    this.cleanups.push(() => this.clearDeadline());
     return this;
+  }
+
+  /** Drop the deadline but keep following the other sources (open response streams). */
+  clearDeadline(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
   }
 
   /** Detach from every source (call once the request has settled). */

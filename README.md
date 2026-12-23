@@ -58,6 +58,8 @@ else console.error(r.code, r.error); // never throws (unless you ask it to)
 | **Types** | Typed endpoints with inferred path params, Standard Schema v1 (Zod, Valibot, ArkType), OpenAPI → TypeScript codegen |
 | **Resilience** | Retries with backoff + `Retry-After`, retry budgets, per-host circuit breakers, token-bucket + adaptive rate limiting, bulkheads (AIMD), hedged requests, multi-upstream failover, fallbacks, overall deadlines |
 | **Caching** | Fresh / stale-while-revalidate / stale-if-error, ETag revalidation, `Cache-Control` + `Vary`, tags, mutation invalidation, Redis store, prefetch |
+| **Streaming** | `sse()` with reconnection, `ndjson()`, resumable `download()` to a file, idle timeouts |
+| **Network** | HTTP(S) proxies (`HTTP_PROXY` / `NO_PROXY`), cookie jars, redirect policy and history, HTTP/2, mTLS |
 | **Dedupe** | Identical in-flight GET/HEAD collapse into one upstream call — even with per-caller `AbortSignal`s |
 | **Security** | SSRF guard (incl. DNS rebinding), credential scoping + stripping on redirects, path-traversal guard, body size limits, HMAC'd cache keys, log redaction |
 | **Next.js** | Route Handler proxy, catch-all BFF with allowlist, cookie auth + CSRF, SSE streaming, Server Actions with `useActionState` form state |
@@ -133,6 +135,20 @@ for await (const order of api.paginate<Order>("/orders", { strategy: "cursor" })
 
 const users = api.batcher<string, User>(async (ids) => unwrap(await api.get<User[]>("/users", { params: { ids: ids.join(",") } })));
 await Promise.all([users.load("1"), users.load("2")]); // one upstream call
+```
+
+**Streams and downloads** ([guide](https://mjavadsf.github.io/got-api-engine/guide/streaming)):
+
+```ts
+for await (const e of api.sse("/events")) console.log(e.data);       // reconnects with Last-Event-ID
+for await (const row of api.ndjson<Row>("/export")) { … }
+await api.download("/files/big.zip", "./big.zip");                   // resumes interrupted transfers
+```
+
+**Proxies, redirects, cookies** ([guide](https://mjavadsf.github.io/got-api-engine/guide/network)):
+
+```ts
+createEngine({ baseUrl, proxy: "env", redirect: 3, cookieJar: new CookieJar() }); // tough-cookie
 ```
 
 ## Typed endpoints and OpenAPI codegen
@@ -398,6 +414,9 @@ createEngine({ baseUrl, middleware: [recorder({ dir: "test/fixtures", mode: proc
 | `responseType` / `maxResponseBytes` | `"auto"` / 50 MiB | |
 | `ssrfProtection` / `strictPath` / `redactKeys` | off / `true` / — | |
 | `tls` / `rejectUnauthorized` / `agentOptions` / `agent` / `http2` / `dnsCache` | — / `true` / keep-alive / — / `false` / `false` | Transport |
+| `proxy` | — | URL, `{ url, noProxy }` or `"env"` |
+| `redirect` / `cookieJar` | `5` hops / — | also per request |
+| `streamIdleTimeoutMs` | `60000` | Max silence on a streamed response |
 | `compressRequest` | off | gzip / deflate / br above a threshold |
 | `middleware` / `hooks` | — | |
 | `transformKeys` / `messages` / `throwOnError` | — / `"en"` / `false` | |
@@ -410,7 +429,7 @@ createEngine({ baseUrl, middleware: [recorder({ dir: "test/fixtures", mode: proc
 `REQUEST_VALIDATION` · `RESPONSE_VALIDATION` · `REQUEST_INVALID` · `INVALID_URL` ·
 `AUTH_REQUIRED` · `AUTH_PROVIDER_ERROR` · `CREDENTIALS_BLOCKED` · `SSRF_BLOCKED` ·
 `CIRCUIT_OPEN` · `RATE_LIMITED` · `CONCURRENCY_LIMITED` · `RESPONSE_TOO_LARGE` ·
-`ENGINE_DISPOSED` · `INTERNAL_ERROR` · `MOCK_NOT_FOUND` (exported as `ERROR_CODES`).
+`TOO_MANY_REDIRECTS` · `ENGINE_DISPOSED` · `INTERNAL_ERROR` · `MOCK_NOT_FOUND` (exported as `ERROR_CODES`).
 
 ## Architecture
 
@@ -434,7 +453,7 @@ src/
   auth/          credential manager, providers, OAuth2
   http/          url, headers, decoding, directives, schema, transforms, curl
   observability/ logger, metrics (+ Prometheus), hooks
-  features/      typed endpoints, pagination, batching
+  features/      typed endpoints, pagination, batching, SSE / NDJSON, downloads
   plugins/       signing (HMAC, SigV4), OpenTelemetry
   adapters/      next/ (engine, proxy, incoming, outgoing, form), node
   stores/        redis

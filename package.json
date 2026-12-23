@@ -1,7 +1,7 @@
 {
   "name": "got-api-engine",
-  "version": "4.0.0",
-  "description": "A modular HTTP engine for Node.js and Next.js on got 16 — typed endpoints, middleware, per-host circuit breakers, caching (SWR, tags, Redis), rate limiting, bulkheads, hedging, retries with budgets, failover, 401 refresh, SSRF / credential-leak protection, metrics (Prometheus) and tracing (OpenTelemetry).",
+  "version": "4.1.0",
+  "description": "A modular HTTP engine for Node.js and Next.js on got 16 — typed endpoints, middleware, per-host circuit breakers, caching (SWR, tags, Redis), rate limiting, bulkheads, hedging, retries with budgets, failover, 401 refresh, SSE and resumable downloads, HTTP proxies, SSRF / credential-leak protection, metrics (Prometheus) and tracing (OpenTelemetry).",
   "type": "commonjs",
   "license": "MIT",
   "main": "./dist/index.cjs",
@@ -122,6 +122,7 @@
     "redis",
     "resilience",
     "retry",
+    "sse",
     "ssrf",
     "stale-while-revalidate",
     "standard-schema",
@@ -153,17 +154,18 @@
     }
   },
   "dependencies": {
-    "got": "^16.2.0"
+    "got": "^16.3.2"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "^0.18.5",
-    "@biomejs/biome": "^2.6.7",
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "publint": "^0.3.25",
-    "tsdown": "^0.23.7",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3",
+    "tough-cookie": "^6.1.1",
+    "tsdown": "^0.23.11",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
     "winston": "^3.19.0",
     "zod": "^4.6.7"
   },

@@ -2,6 +2,68 @@
 
 All notable changes to **got-api-engine** are documented here.
 
+## [4.1.0] - 2026-12-23
+
+Streaming, proxies, cookies and redirects, plus fixes for streamed responses,
+OpenAPI codegen and hedging. No breaking API changes; two behaviours of
+streamed responses changed (see "Changed").
+
+### Features
+
+* **Server-sent events:** `api.sse()` iterates over events, reconnects with
+  `Last-Event-ID` and honours the server's `retry:` delay and 204.
+* **NDJSON:** `api.ndjson()` with optional per-item validation (`itemSchema`).
+  The parsers are exported too: `parseSse()`, `parseNdjson()`.
+* **Resumable downloads:** `api.download(endpoint, file)` streams to disk,
+  resumes interrupted transfers with `Range` / `If-Range` (across calls too)
+  and only creates `file` once it is complete.
+* **Proxy support:** `proxy: "http://user:pass@proxy:3128"`, `{ url, noProxy }`
+  or `"env"` (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`). With
+  `ssrfProtection`, names are still resolved and checked locally and the tunnel
+  is opened to the checked address.
+* **Cookie jars:** `cookieJar` accepts a tough-cookie compatible jar, per
+  engine or per request. Cookies are part of the cache and dedupe keys.
+* **Redirect policy:** `redirect: false | true | <max hops>`, per engine or per
+  request; followed hops are listed in `meta.redirects`.
+* **`setCookies`** on results: raw `Set-Cookie` values, one per cookie.
+* `streamIdleTimeoutMs` (60 s by default) for stalled streams.
+* New error code `TOO_MANY_REDIRECTS` (502); it is not retried and not counted
+  by the circuit breaker.
+
+### Fixes
+
+* Aborting the caller's `signal` after the response headers had arrived did not
+  stop a streamed response.
+* `timeoutMs` applied to the whole lifetime of a stream and cut SSE connections
+  after 10 seconds.
+* The Next.js adapter joined several `Set-Cookie` headers with commas; each
+  cookie is now forwarded separately.
+* `hedge.max` was ignored; it now starts up to that many extra attempts.
+* Codegen ignored `$ref` parameters, request bodies and responses and `2XX`
+  responses, duplicated overridden path-level parameters, and generated unusable
+  paths for names such as `{user-id}` (now `:user_id`). Unresolvable and
+  external references are errors instead of silently becoming `unknown`.
+* `recorder()` replayed binary bodies as base64 strings.
+* `toCurl()` printed garbage for compressed and binary bodies.
+* `toCurl()` and `invalidateCache()` left a tracked request behind on every call.
+* The project type-checks again with current versions of got.
+
+### Changed
+
+* Streamed responses: `timeoutMs` now covers the time to the headers, and
+  `streamIdleTimeoutMs` the body. Set it to `0` for streams that may
+  legitimately stay silent for more than a minute.
+* Exceeding the redirect limit returns `TOO_MANY_REDIRECTS` instead of
+  `NETWORK_ERROR`.
+
+### Dependencies and tooling
+
+* got 16.3, TypeScript 7.1, Vitest 5.1.2, Biome 2.6.12, tsdown 0.23.11; all
+  development, docs, benchmark and codemod dependencies updated.
+* GitHub Actions run on Node 24 action versions; CI also covers Node 26.
+* Releases are published from GitHub Actions with npm Trusted Publishing and
+  provenance.
+
 ## [4.0.0] - 2026-11-15
 
 A **security, correctness and capability** release. The engine was split into

@@ -2,7 +2,7 @@ import type http from "node:http";
 import type https from "node:https";
 import type { AuthSource, RefreshAuthHook } from "./auth";
 import type { CacheConfig } from "./cache";
-import type { AuthMode, LogLevel, ResponseType } from "./http";
+import type { AuthMode, CookieJarLike, LogLevel, RedirectOption, ResponseType } from "./http";
 import type { Middleware } from "./middleware";
 import type { EngineHooks, LoggerInterface } from "./observability";
 import type { KeyCase } from "./request";
@@ -36,6 +36,16 @@ export interface AgentOptions {
   idleTimeoutMs?: number;
 }
 
+export interface ProxyConfig {
+  /** `http://` or `https://` proxy; credentials may be embedded (`http://user:pass@proxy:3128`). */
+  url: string;
+  /**
+   * Targets reached directly: hosts (subdomains included), `host:port`, IPs,
+   * CIDR ranges or `*`. An array or a comma-separated string.
+   */
+  noProxy?: string | string[];
+}
+
 export interface EngineConfig {
   /**
    * Base URL of your backend. An array enables multi-upstream routing
@@ -67,6 +77,14 @@ export interface EngineConfig {
   responseType?: ResponseType;
   /** Upper bound for buffered response bodies (bytes). @default 50 MiB */
   maxResponseBytes?: number;
+  /**
+   * Streamed responses fail when a read waits longer than this for data (ms).
+   * `0` disables. `timeoutMs` only covers the time until the response headers
+   * of a stream. @default 60000
+   */
+  streamIdleTimeoutMs?: number;
+  /** Redirect policy: `false` returns the 3xx response, a number caps the hops. @default 5 hops */
+  redirect?: RedirectOption;
 
   /** got 16 native HTTP/2. @default false */
   http2?: boolean;
@@ -76,6 +94,17 @@ export interface EngineConfig {
   agentOptions?: AgentOptions;
   /** Custom agents (e.g. an `hpagent` proxy agent). Overrides `agentOptions`. */
   agent?: { http?: http.Agent; https?: https.Agent };
+  /**
+   * Outgoing HTTP(S) proxy: a URL, `{ url, noProxy }`, or `"env"` to read
+   * `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`. Ignored when
+   * `agent` is set. Requests go over HTTP/1.1 while a proxy is configured.
+   */
+  proxy?: string | ProxyConfig;
+  /**
+   * tough-cookie compatible jar (`setCookie` / `getCookieString`). It belongs
+   * to one identity: do not share an engine with a jar between users.
+   */
+  cookieJar?: CookieJarLike;
   /** CA / mTLS settings. */
   tls?: TlsConfig;
   /** Verify TLS certificates. @default true */

@@ -51,7 +51,8 @@ waiting room. With `adaptive`, the limit shrinks (AIMD) on timeouts, 429 and
 A safe request slower than the hedge delay (p95 of observed latency by
 default) gets a second attempt — on another upstream when there is one. The
 first response wins and the other attempt is aborted. Hedges respect the
-bulkhead, the rate limiter and the retry budget.
+bulkhead, the rate limiter and the retry budget. `max` allows more than one
+extra attempt, each started after another hedge delay.
 
 ## Failover
 

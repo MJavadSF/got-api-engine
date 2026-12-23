@@ -5,7 +5,7 @@
 // retry policy → cancellation signals.
 
 import { isAuthDisabled, isAuthOptional, isAuthRequired, normalizeAuthorization } from "../auth/normalize";
-import { IDEMPOTENCY_METHODS, SAFE_METHODS } from "../core/constants";
+import { DEFAULTS, IDEMPOTENCY_METHODS, SAFE_METHODS } from "../core/constants";
 import { fail } from "../core/result";
 import type { Runtime } from "../core/runtime";
 import type { ErrorCode } from "../errors/codes";
@@ -14,7 +14,7 @@ import { generateIdempotencyKey } from "../http/misc";
 import { appendParams, buildUrl, checkRelativePath, isAbsoluteUrl } from "../http/url";
 import { type ResolvedRetry, resolveRetry } from "../resilience/backoff";
 import { assertUrlAllowed } from "../security/ssrf";
-import type { HeaderMap, HttpMethod, ResponseType } from "../types/http";
+import type { HeaderMap, HttpMethod, RedirectOption, ResponseType } from "../types/http";
 import type { LoggerInterface } from "../types/observability";
 import type { KeyCase, RequestOptions } from "../types/request";
 import type { ErrorResult } from "../types/result";
@@ -38,6 +38,11 @@ const ACCEPT: Record<ResponseType, string> = {
   json: "application/json, text/plain;q=0.9, */*;q=0.8",
   auto: "application/json, text/plain;q=0.9, */*;q=0.8",
 };
+
+function resolveMaxRedirects(option: RedirectOption | undefined): number {
+  if (option === undefined || option === true) return DEFAULTS.maxRedirects;
+  return option === false ? 0 : Math.max(0, Math.floor(option));
+}
 
 export async function prepareRequest(rt: Runtime, input: PrepareInput): Promise<Prepared> {
   const { options, method, requestId, log, elapsed } = input;
@@ -163,6 +168,21 @@ export async function prepareRequest(rt: Runtime, input: PrepareInput): Promise<
   else retry = rt.retry;
   if (!built.replayable) retry = { ...retry, limit: 0 };
 
+  // ── Cookies ────────────────────────────────────────────────────
+  // Cookies identify a principal just like credentials, so they are part of
+  // the cache / dedupe key: a login never gets the anonymous response.
+  const cookieJar = options.cookieJar === false ? undefined : (options.cookieJar ?? config.cookieJar);
+  let authFp = rt.fingerprint.credentials(credHeaders);
+  if (cookieJar) {
+    try {
+      const cookies = await cookieJar.getCookieString(url);
+      if (cookies) authFp = `${authFp}.${rt.fingerprint.hash(cookies)}`;
+    } catch (err) {
+      log.error("Cookie jar threw", { err: err instanceof Error ? err.message : String(err) });
+      return reject("INTERNAL_ERROR", 500);
+    }
+  }
+
   // ── Cancellation: caller + deadline + engine shutdown ──────────
   // Created last: early returns above must not leave a timer behind.
   const totalTimeoutMs = options.totalTimeoutMs ?? config.totalTimeoutMs ?? 30_000;
@@ -173,7 +193,10 @@ export async function prepareRequest(rt: Runtime, input: PrepareInput): Promise<
   const keyedByBody = !SAFE_METHODS.has(method) && (rt.cacheCfg?.methods.has(method) ?? false);
   const bodyMaterial = keyedByBody ? bodyKeyMaterial(built.body) : undefined;
   const variantBase = rt.fingerprint.variant(options.headers, responseType, config.responseType ?? "auto");
-  const variantFp = bodyMaterial === undefined ? variantBase : `${variantBase}.${rt.fingerprint.hash(bodyMaterial, 16)}`;
+  const maxRedirects = resolveMaxRedirects(options.redirect ?? config.redirect);
+  // A per-request redirect policy can change the response (3xx vs. target).
+  const variantRedirect = options.redirect === undefined ? variantBase : `${variantBase}.r${maxRedirects}`;
+  const variantFp = bodyMaterial === undefined ? variantRedirect : `${variantRedirect}.${rt.fingerprint.hash(bodyMaterial, 16)}`;
   const hedgeAllowed = SAFE_METHODS.has(method) && built.replayable && responseType !== "stream";
 
   return {
@@ -197,11 +220,14 @@ export async function prepareRequest(rt: Runtime, input: PrepareInput): Promise<
       retry,
       timeoutMs: options.timeoutMs ?? config.timeoutMs ?? 10_000,
       maxResponseBytes: options.maxResponseBytes ?? config.maxResponseBytes ?? 50 * 1024 * 1024,
+      streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? config.streamIdleTimeoutMs ?? DEFAULTS.streamIdleTimeoutMs,
+      maxRedirects,
+      cookieJar,
       cancel,
       signal: cancel.signal,
       callerSignal: options.signal,
       totalTimeoutMs,
-      authFp: rt.fingerprint.credentials(credHeaders),
+      authFp,
       variantFp,
       hedge: hedgeAllowed && (options.hedge ?? rt.hedge !== null),
       metricsLabel: options.metricsLabel ?? "",
