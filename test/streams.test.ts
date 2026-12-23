@@ -166,7 +166,7 @@ describe("SSE", () => {
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
       res.write(`retry: 10\nid: ${hit}\ndata: n${hit}\n\n`);
       if (hit === 1) res.end();
-      else setTimeout(() => res.destroy(), 20);
+      else setTimeout(() => res.destroy(), 200);
     });
     const api = h.engine({ baseUrl: s.url, defaultAuth: false });
     const events = await collect(api.sse("/events"));
@@ -238,7 +238,7 @@ describe("NDJSON", () => {
       res.writeHead(200, { "content-type": "application/x-ndjson" });
       if (req.url === "/cut") {
         res.write('{"v":1}\n');
-        return void setTimeout(() => res.destroy(), 20);
+        return void setTimeout(() => res.destroy(), 200);
       }
       res.end(req.url === "/bad" ? '{"v":1}\nnope\n' : '{"v":1}\n{"v":"x"}\n');
     });
@@ -261,7 +261,10 @@ describe("download", () => {
   const DATA = Buffer.from(Array.from({ length: 50_000 }, (_x, i) => i % 251));
 
   /** Serves DATA with ranges; `cuts` = connections dropped half-way. */
-  function rangeServer(cuts: number, opts: { etag?: (hit: number) => string | undefined; ranges?: boolean } = {}) {
+  function rangeServer(
+    cuts: number,
+    opts: { etag?: (hit: number) => string | undefined; ranges?: boolean; onCut?: (drop: () => void) => void } = {},
+  ) {
     return h.serve((req, res, { hit }) => {
       const etag = opts.etag ? opts.etag(hit) : '"v1"';
       const m = /^bytes=(\d+)-$/.exec(String(req.headers.range ?? ""));
@@ -274,16 +277,28 @@ describe("download", () => {
       });
       if (hit > cuts) return void res.end(slice);
       res.write(slice.subarray(0, 10_000));
-      setTimeout(() => res.destroy(), 30);
+      if (opts.onCut) opts.onCut(() => res.destroy());
+      else setTimeout(() => res.destroy(), 200);
     });
   }
 
   it("resumes an interrupted transfer and leaves only the final file", async () => {
-    const s = await rangeServer(2);
+    // Cut only once the client has the data: a timer would race with it on a busy machine.
+    let drop: (() => void) | undefined;
+    const s = await rangeServer(2, {
+      onCut: (d) => {
+        drop = d;
+      },
+    });
     const api = h.engine({ baseUrl: s.url, defaultAuth: false });
     const seen: number[] = [];
     const file = join(dir, "a.bin");
-    const r = await api.download("/a", file, { onDownloadProgress: (p) => seen.push(p.percent) });
+    const r = await api.download("/a", file, {
+      onDownloadProgress: (p) => {
+        seen.push(p.percent);
+        if (p.transferred === 10_000 || p.transferred === 20_000) drop?.();
+      },
+    });
     expect(r).toMatchObject({ ok: true, status: 200, data: { file, bytes: DATA.length, resumed: true } });
     expect(readFileSync(file).equals(DATA)).toBe(true);
     expect(s.requests.map((q) => q.headers.range)).toEqual([undefined, "bytes=10000-", "bytes=20000-"]);
@@ -324,7 +339,7 @@ describe("download", () => {
         res.writeHead(200, { "content-length": 4, "last-modified": "Wed, 21 Oct 2026 07:28:00 GMT" });
         if (hit > 1) return void res.end("full");
         res.write("fu");
-        setTimeout(() => res.destroy(), 30);
+        setTimeout(() => res.destroy(), 200);
       });
       const api = h.engine({ baseUrl: s.url, defaultAuth: false });
       const file = join(dir, `${status}.bin`);
